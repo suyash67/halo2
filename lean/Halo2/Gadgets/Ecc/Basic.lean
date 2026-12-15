@@ -7,15 +7,20 @@ public import Halo2.Gadgets.Ecc.Spec
 /-!
 # The Pallas curve in the coordinates that a circuit holds a point in
 
-What every statement and proof about the ECC chip uses of the curve: the curve
-equation, the representation of a point by two cells, and the multiples of a point
-of the group's order. Nothing here depends on a circuit or states a gate.
+What every statement and proof about the ECC chip uses of the curve, in either
+direction: the curve equation, the representation of a point by two cells, the
+incomplete addition of the specification, and the multiples of a point of the
+group's order. Nothing here depends on a circuit or states a gate.
 
 A circuit holds a point as two cells, with the identity as `(0, 0)`, which is
 `coords`. That is a faithful representation because no point of the
-curve has `x = 0`, since `5` is not a square in the base field.
+curve has `x = 0`, since `5` is not a square in the base field. No point has `y = 0`
+either, since `-5` is not a cube, so no point other than the identity is its own
+negation.
 
-The lemmas that derive the group law from a gate are in `Halo2/Gadgets/Ecc/Sound.lean`.
+The lemmas that derive the group law from a gate are in `Halo2/Gadgets/Ecc/Sound.lean`,
+and those that say the group law satisfies a gate in
+`Halo2/Gadgets/Ecc/Assignment.lean`.
 -/
 
 @[expose] public section
@@ -57,6 +62,15 @@ theorem not_isSquare_five : ¬IsSquare (5 : Fp) := by
   intro hsq
   exact not_isSquare_p_mod_five (h.mpr (by exact_mod_cast hsq))
 
+/-- `-5` is not a cube in the base field: its power `(p - 1) / 3` is not `1`. -/
+theorem neg_five_pow_ne_one : (-5 : Fp) ^ ((p - 1) / 3) ≠ 1 := by
+  have e : (-5 : Fp) = ((p - 5 : ℕ) : Fp) := by
+    rw [Nat.cast_sub (by norm_num [p]), ZMod.natCast_self]
+    norm_num
+  rw [e, Ne, Pratt.zmod_pow_eq_one_iff (by norm_num [p]),
+    ← Pratt.powMod_eq p 255 _ _ (by norm_num [p])]
+  decide +kernel
+
 /-- The negation of a `y`-coordinate on the curve. -/
 theorem negY_eq (x y : Fp) : curve.negY x y = -y := by
   simp [negY, curve]
@@ -73,6 +87,16 @@ theorem x_ne_zero_of_onCurve {x y : Fp} (h : OnCurve (x, y)) : x ≠ 0 := by
   refine ⟨y, ?_⟩
   simp only [OnCurve] at h
   linear_combination -h
+
+/-- No point of the curve has `y = 0`. -/
+theorem y_ne_zero_of_onCurve {x y : Fp} (h : OnCurve (x, y)) : y ≠ 0 := by
+  rintro rfl
+  have hx := x_ne_zero_of_onCurve h
+  simp only [OnCurve] at h
+  have h3 : x ^ 3 = -5 := by linear_combination -h
+  apply neg_five_pow_ne_one
+  rw [← h3, ← pow_mul, show 3 * ((p - 1) / 3) = p - 1 by norm_num [p]]
+  exact ZMod.pow_card_sub_one_eq_one hx
 
 /-- `(0, 0)` is not on the curve. -/
 theorem not_onCurve_zero : ¬OnCurve ((0, 0) : Fp × Fp) :=
@@ -118,6 +142,12 @@ theorem coords_fst_eq_zero_iff {P : Point} : (coords P).1 = 0 ↔ P = 0 := by
   refine ⟨fun h => ?_, fun h => h ▸ rfl⟩
   by_contra hP
   exact x_ne_zero_of_onCurve (onCurve_coords hP) h
+
+/-- The `y`-coordinate of a point is zero only for the identity. -/
+theorem coords_snd_eq_zero_iff {P : Point} : (coords P).2 = 0 ↔ P = 0 := by
+  refine ⟨fun h => ?_, fun h => h ▸ rfl⟩
+  by_contra hP
+  exact y_ne_zero_of_onCurve (onCurve_coords hP) h
 
 /-- A point is determined by its two cells. -/
 theorem coords_injective : Function.Injective coords := by
@@ -165,6 +195,36 @@ theorem eq_or_eq_neg_of_coords_fst_eq {P Q : Point} (h : (coords P).1 = (coords 
     · obtain ⟨x₁, y₁, h₁, rfl⟩ := exists_some_of_ne_zero hP
       obtain ⟨x₂, y₂, h₂, rfl⟩ := exists_some_of_ne_zero hQ
       exact Point.X_eq_iff.mp h
+
+/-- No point other than the identity is its own negation. -/
+theorem ne_neg_self {P : Point} (hP : P ≠ 0) : P ≠ -P := by
+  intro h
+  have e := congrArg (fun R => (coords R).2) h
+  simp only [coords_neg] at e
+  have h2 : (2 : Fp) * (coords P).2 = 0 := by linear_combination e
+  rcases mul_eq_zero.mp h2 with h2 | h2
+  · exact two_ne_zero h2
+  · exact hP (coords_snd_eq_zero_iff.mp h2)
+
+/-! ## The incomplete addition of the specification -/
+
+/-- An incomplete addition that is a point is the sum of its arguments. -/
+theorem incompleteAdd_eq_some {P Q R : Point} (h : incompleteAdd (some P) (some Q) = some R) :
+    R = P + Q := by
+  by_cases c : P = 0 ∨ Q = 0 ∨ P = Q ∨ P = -Q
+  · rw [show incompleteAdd (some P) (some Q) = none from ite_eq_left c] at h
+    cases h
+  · rw [show incompleteAdd (some P) (some Q) = some (P + Q) from ite_eq_right c] at h
+    exact (Option.some.inj h).symm
+
+/-- An incomplete addition that is a point is not the identity. -/
+theorem incompleteAdd_ne_zero {P Q R : Point} (h : incompleteAdd (some P) (some Q) = some R) :
+    R ≠ 0 := by
+  by_cases c : P = 0 ∨ Q = 0 ∨ P = Q ∨ P = -Q
+  · rw [show incompleteAdd (some P) (some Q) = none from ite_eq_left c] at h
+    cases h
+  · obtain rfl := incompleteAdd_eq_some h
+    exact fun e => c (Or.inr (Or.inr (Or.inr (eq_neg_of_add_eq_zero_left e))))
 
 /-! ## Multiples of a point of the group's order -/
 
