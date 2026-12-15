@@ -45,8 +45,8 @@ pub(crate) mod record;
 pub(crate) use gates::GateRead;
 use record::{
     annotation_name, AssignmentKind, LayoutRecord, RecordedAssignment, RecordedConstraint,
-    RecordedInstanceConstraint, RecordedNamespace, RecordedRegion, RecordedSelector, RecordedTable,
-    RecordedTableCell,
+    RecordedInstanceConstraint, RecordedInstanceValue, RecordedNamespace, RecordedRegion,
+    RecordedSelector, RecordedTable, RecordedTableCell, RecordedValue,
 };
 
 /// Logical footprint and attributable advice reads, kept separate from shape equality.
@@ -365,6 +365,64 @@ impl<F: Field> Layouter<F> for FootprintLayouter<'_, F> {
                     instance_column: column.index(),
                     row,
                 });
+        }
+        Ok(())
+    }
+
+    fn declare_value<A, AR, C, CI>(&mut self, annotation: A, cells: C) -> Result<(), Error>
+    where
+        A: Fn() -> AR,
+        AR: CellAnnotation,
+        C: FnOnce() -> CI,
+        CI: IntoIterator<Item = Cell>,
+    {
+        if let Some(record) = self.record.as_deref_mut() {
+            let annotation = annotation();
+            record.values.push(RecordedValue {
+                name: annotation.as_str().to_owned(),
+                value_type: annotation.cell_type().map(str::to_owned),
+                cells: cells().into_iter().collect(),
+            });
+        }
+        Ok(())
+    }
+
+    fn declare_intermediate<A, AR, C, CI>(&mut self, annotation: A, cells: C) -> Result<(), Error>
+    where
+        A: Fn() -> AR,
+        AR: CellAnnotation,
+        C: FnOnce() -> CI,
+        CI: IntoIterator<Item = Cell>,
+    {
+        if let Some(record) = self.record.as_deref_mut() {
+            let annotation = annotation();
+            record.intermediate_values.push(RecordedValue {
+                name: annotation.as_str().to_owned(),
+                value_type: annotation.cell_type().map(str::to_owned),
+                cells: cells().into_iter().collect(),
+            });
+        }
+        Ok(())
+    }
+
+    fn declare_instance<A, AR>(
+        &mut self,
+        annotation: A,
+        column: Column<Instance>,
+        row: usize,
+    ) -> Result<(), Error>
+    where
+        A: Fn() -> AR,
+        AR: CellAnnotation,
+    {
+        if let Some(record) = self.record.as_deref_mut() {
+            let annotation = annotation();
+            record.instance_values.push(RecordedInstanceValue {
+                name: annotation.as_str().to_owned(),
+                value_type: annotation.cell_type().map(str::to_owned),
+                instance_column: column.index(),
+                row,
+            });
         }
         Ok(())
     }
