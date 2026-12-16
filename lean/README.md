@@ -9,14 +9,14 @@
 | `Halo2/Proofs/Reading.lean` | The tactic `each_field`, which reads a run of fields of a transcription whose names differ in one number. |
 | `Halo2/Proofs/Assigning.lean` | What a proof that a transcription is satisfiable builds a region with: `Region.ofColumns`, `Column.rows`, `Column.cells`, `piecesColumn`, and the tactic `for_fields`, which proves a run of fields of a shape whose names differ in one number. |
 | `Halo2/Gadgets/<Gadget>/` | For each gadget of `halo2_gadgets`, what each of its instructions establishes, and that its honest cells satisfy its gates. |
-| `Halo2/Gadgets/Pasta/` | The Pallas fields and curve, over Mathlib, and the primality of the two moduli. |
+| `Halo2/Gadgets/Pasta/` | The Pallas fields and curve, which are those of [CompElliptic](https://github.com/daira/CompElliptic). |
 | `Halo2/CI/<Fixture>/` | The integration tests of the library, one directory per test circuit of `halo2_gadgets`. `Transcription.lean` is the transcription of the circuit (the fixture), the other modules prove that the fixture satisfies the gadgets' contracts, and `Complete.lean`, where there is one, that the fixture is satisfiable. Nothing outside `Halo2/CI` imports them. |
 | `scripts/ci/` | The scripts that generate some of the modules under `Halo2/CI`. |
 
 ## Building
 
 Install [elan](https://github.com/leanprover/elan). The Lean version is pinned in
-`lean-toolchain`, and Mathlib in `lakefile.toml`. From this directory:
+`lean-toolchain`, and Mathlib and CompElliptic in `lakefile.toml`. From this directory:
 
 ```text
 lake exe cache get
@@ -59,8 +59,8 @@ subDir = "lean"
 
 Pin the same revision as the Rust dependency: the library's proofs are about the
 chips of that revision. Use the Lean version of this package's `lean-toolchain`, and
-if the project requires Mathlib itself, the revision in this package's
-`lakefile.toml`.
+if the project requires Mathlib or CompElliptic itself, the revision in this
+package's `lakefile.toml`.
 
 ### Modules
 

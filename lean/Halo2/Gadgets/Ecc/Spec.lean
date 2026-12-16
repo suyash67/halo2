@@ -17,9 +17,7 @@ namespace Halo2.Gadgets.Ecc
 open Halo2.Gadgets.Pasta
 
 /-- `(Select_x(P), Select_y(P))`, and `(0, 0)` for `𝒪_ℙ`. -/
-def coords : Point → Fp × Fp
-  | .zero => (0, 0)
-  | .some x y _ => (x, y)
+def coords (P : Point) : Fp × Fp := (P.x, P.y)
 
 /-- `Extract_ℙ(P)`: the `x`-coordinate, and `0` for `𝒪_ℙ`. -/
 def extract (P : Point) : Fp := (coords P).1

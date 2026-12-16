@@ -34,7 +34,7 @@ the instructions that use those gates.
 @[expose] public section
 
 namespace Halo2.Gadgets.Ecc
-open Halo2.Gadgets.Pasta WeierstrassCurve.Affine
+open Halo2.Gadgets.Pasta
 
 /-! ## The sum of two points, in coordinates -/
 
@@ -47,20 +47,16 @@ theorem coords_add_of_fst_ne {P Q : Point} (hP : P ≠ 0) (hQ : Q ≠ 0)
       (coords (P + Q)).1 = l * l - (coords P).1 - (coords Q).1 ∧
       (coords (P + Q)).2 = l * ((coords P).1 - (coords (P + Q)).1) - (coords P).2 ∧
       P + Q ≠ 0 := by
-  obtain ⟨x₁, y₁, h₁, rfl⟩ := exists_some_of_ne_zero hP
-  obtain ⟨x₂, y₂, h₂, rfl⟩ := exists_some_of_ne_zero hQ
-  simp only [coords_some] at hx ⊢
-  have hd : x₁ - x₂ ≠ 0 := sub_ne_zero.mpr hx
-  have hl : curve.slope x₁ x₂ y₁ y₂ * (x₁ - x₂) = y₁ - y₂ := by
-    rw [slope_of_X_ne hx, div_mul_cancel₀ _ hd]
-  rw [Point.add_of_X_ne hx]
-  refine ⟨curve.slope x₁ x₂ y₁ y₂, by linear_combination -hl, ?_, ?_, Point.some_ne_zero _⟩
-  · rw [coords_some]
-    simp only [addX, curve]
+  have hd : (coords Q).1 - (coords P).1 ≠ 0 := sub_ne_zero.mpr (Ne.symm hx)
+  refine ⟨((coords Q).2 - (coords P).2) / ((coords Q).1 - (coords P).1),
+    div_mul_cancel₀ _ hd, ?_, ?_, fun e => hx ?_⟩
+  · rw [coords_add_chord hP hQ hx]
+    simp only [lineSum]
     ring
-  · rw [coords_some]
-    simp only [addY, negAddY, addX, negY, curve]
-    ring
+  · rw [coords_add_chord hP hQ hx]
+    rfl
+  · rw [eq_neg_of_add_eq_zero_left e]
+    rfl
 
 /-- The tangent: the double of a point other than the identity, with the slope `l`
 of the tangent at it. The double is not the identity. -/
@@ -70,26 +66,16 @@ theorem coords_add_self {P : Point} (hP : P ≠ 0) :
       (coords (P + P)).2 = l * ((coords P).1 - (coords (P + P)).1) - (coords P).2 ∧
       P + P ≠ 0 := by
   have hy0 : (coords P).2 ≠ 0 := mt coords_snd_eq_zero_iff.mp hP
-  obtain ⟨x, y, h, rfl⟩ := exists_some_of_ne_zero hP
-  simp only [coords_some] at hy0 ⊢
-  have hy : y ≠ curve.negY x y := by
-    rw [negY_eq]
-    intro e
-    have h2 : (2 : Fp) * y = 0 := by linear_combination e
-    exact (mul_ne_zero two_ne_zero hy0) h2
-  have hd : y - curve.negY x y ≠ 0 := sub_ne_zero.mpr hy
-  have hl : curve.slope x x y y * (2 * y) = 3 * (x * x) := by
-    rw [slope_of_Y_ne rfl hy, negY_eq, div_mul_eq_mul_div, div_eq_iff (by rwa [negY_eq] at hd)]
-    simp only [curve]
+  have hd : 2 * (coords P).2 ≠ 0 := mul_ne_zero two_ne_zero hy0
+  refine ⟨3 * (coords P).1 ^ 2 / (2 * (coords P).2), ?_, ?_, ?_, fun e => ?_⟩
+  · rw [div_mul_cancel₀ _ hd]
     ring
-  rw [Point.add_of_Y_ne hy]
-  refine ⟨curve.slope x x y y, hl, ?_, ?_, Point.some_ne_zero _⟩
-  · rw [coords_some]
-    simp only [addX, curve]
+  · rw [coords_add_tangent hP]
+    simp only [lineSum]
     ring
-  · rw [coords_some]
-    simp only [addY, negAddY, addX, negY, curve]
-    ring
+  · rw [coords_add_tangent hP]
+    rfl
+  · exact ne_neg_self hP (eq_neg_of_add_eq_zero_left e)
 
 /-! ## Complete addition -/
 

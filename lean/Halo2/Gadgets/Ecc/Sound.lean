@@ -20,7 +20,7 @@ in `Halo2/Gadgets/Ecc/Assignment.lean`.
 @[expose] public section
 
 namespace Halo2.Gadgets.Ecc
-open Halo2.Gadgets.Pasta WeierstrassCurve.Affine
+open Halo2.Gadgets.Pasta
 
 /-! ## Witnessing a point -/
 
@@ -65,27 +65,25 @@ theorem incompleteAdd_sound {x_p y_p x_q y_q x_r y_r : Fp}
     {P Q : Point} (hP : P ≠ 0) (hQ : Q ≠ 0)
     (hp : (x_p, y_p) = coords P) (hq : (x_q, y_q) = coords Q) (hne : x_p ≠ x_q) :
     (x_r, y_r) = coords (P + Q) ∧ P + Q ≠ 0 := by
-  obtain ⟨x₁, y₁, h₁, rfl⟩ := exists_some_of_ne_zero hP
-  obtain ⟨x₂, y₂, h₂, rfl⟩ := exists_some_of_ne_zero hQ
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hp
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hq
+  have hx' : (coords P).1 ≠ (coords Q).1 := by
+    rw [← hp, ← hq]
+    exact hne
   have hd : x_p - x_q ≠ 0 := sub_ne_zero.mpr hne
-  rw [Point.add_of_X_ne hne]
-  refine ⟨?_, Point.some_ne_zero _⟩
-  rw [coords_some, slope_of_X_ne hne]
-  generalize hl : (y_p - y_q) / (x_p - x_q) = l
-  rw [div_eq_iff hd] at hl
-  have hx : x_r = l ^ 2 - x_p - x_q := by
-    apply mul_left_cancel₀ (mul_ne_zero hd hd)
-    linear_combination hxr + (l * (x_p - x_q) + (y_p - y_q)) * hl
-  have hy : y_r = l * (x_q - x_r) - y_q := by
-    apply mul_left_cancel₀ hd
-    linear_combination hyr + (x_q - x_r) * hl
-  refine Prod.ext ?_ ?_
-  · simp only [addX, curve]
-    linear_combination hx
-  · simp only [addY, negAddY, addX, negY, curve]
-    linear_combination hy - l * hx + hl
+  refine ⟨?_, fun e => hx' ?_⟩
+  · rw [coords_add_chord hP hQ hx', ← hp, ← hq]
+    dsimp only [lineSum]
+    generalize hl : (y_q - y_p) / (x_q - x_p) = l
+    rw [div_eq_iff (sub_ne_zero.mpr (Ne.symm hne))] at hl
+    have hx : x_r = l ^ 2 - x_p - x_q := by
+      apply mul_left_cancel₀ (mul_ne_zero hd hd)
+      linear_combination hxr - (l * (x_p - x_q) + (y_p - y_q)) * hl
+    have hy : y_r = l * (x_q - x_r) - y_q := by
+      apply mul_left_cancel₀ hd
+      linear_combination hyr - (x_q - x_r) * hl
+    refine Prod.ext hx ?_
+    linear_combination hy - l * hx - hl
+  · rw [eq_neg_of_add_eq_zero_left e]
+    rfl
 
 /-- The gate `incomplete addition` on cells with the same `x`-coordinate forces the
 same `y`-coordinate. With `incompleteAdd_of_eq`, that is all it says in this case. -/
@@ -139,12 +137,14 @@ theorem completeAdd_sound {x_p y_p x_q y_q lam alpha beta gamma delta x_r y_r : 
     (x_r, y_r) = coords (P + Q) := by
   by_cases hP : P = 0
   · subst hP
+    rw [coords_zero] at hp
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hp
     rw [zero_add, ← hq]
     simp only [zero_mul, sub_zero, one_mul] at h4a h4b
     rw [sub_eq_zero.mp h4a, sub_eq_zero.mp h4b]
   by_cases hQ : Q = 0
   · subst hQ
+    rw [coords_zero] at hq
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hq
     rw [add_zero, ← hp]
     simp only [zero_mul, sub_zero, one_mul] at h5a h5b
@@ -157,51 +157,54 @@ theorem completeAdd_sound {x_p y_p x_q y_q lam alpha beta gamma delta x_r y_r : 
     have h := onCurve_coords hQ
     rw [← hq] at h
     exact x_ne_zero_of_onCurve h
-  obtain ⟨x₁, y₁, h₁, rfl⟩ := exists_some_of_ne_zero hP
-  obtain ⟨x₂, y₂, h₂, rfl⟩ := exists_some_of_ne_zero hQ
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hp
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hq
   by_cases hx : x_p = x_q
-  · by_cases hy : y_p = curve.negY x_q y_q
-    · rw [Point.add_of_Y_eq hx hy, coords_zero]
-      rw [negY_eq] at hy
+  · have hx' : (coords P).1 = (coords Q).1 := by
+      rw [← hp, ← hq]
+      exact hx
+    by_cases hy : y_p = -y_q
+    · have e : P = -Q := coords_injective (by rw [coords_neg, ← hp, ← hq, hx, hy])
+      rw [e, neg_add_cancel, coords_zero]
       subst hx hy
       simp only [sub_self, zero_mul, sub_zero, add_neg_cancel, one_mul] at h6a h6b
       rw [h6a, h6b]
-    · have hyy : y_p = y_q := Y_eq_of_Y_ne h₁.1 h₂.1 hx hy
+    · have hPQ : P = Q := (eq_or_eq_neg_of_coords_fst_eq hx').resolve_right fun e => hy (by
+        have e' := congrArg (fun R => (coords R).2) e
+        simp only [coords_neg] at e'
+        rw [← hp, ← hq] at e'
+        exact e')
+      subst hPQ
+      obtain ⟨-, hyy⟩ := Prod.mk.inj (hp.trans hq.symm)
       subst hx hyy
-      rw [Point.add_of_Y_ne hy, coords_some, slope_of_Y_ne rfl hy]
-      rw [negY_eq] at hy ⊢
       have hyy : y_p + y_p ≠ 0 := fun h => hy (eq_neg_of_add_eq_zero_left h)
       simp only [sub_self, zero_mul, sub_zero, one_mul] at h2
       have hc := mul_ne_zero (mul_ne_zero hx_p hx_p) hyy
       have hx_r := (mul_eq_zero.mp h3c).resolve_left hc
       have hy_r := (mul_eq_zero.mp h3d).resolve_left hc
-      have hl : (3 * x_p ^ 2 + 2 * curve.a₂ * x_p + curve.a₄ - curve.a₁ * y_p) / (y_p - -y_p)
-          = lam := by
-        rw [div_eq_iff (by rwa [sub_neg_eq_add])]
-        simp only [curve]
+      rw [coords_add_tangent hP, ← hp]
+      dsimp only [lineSum]
+      have hl : 3 * x_p ^ 2 / (2 * y_p) = lam := by
+        rw [div_eq_iff fun e => hyy (by linear_combination e)]
         linear_combination -h2
       rw [hl]
       refine Prod.ext ?_ ?_
-      · simp only [addX, curve]
-        linear_combination -hx_r
-      · simp only [addY, negAddY, addX, negY, curve]
-        linear_combination -hy_r + lam * hx_r
+      · linear_combination -hx_r
+      · linear_combination -hy_r + lam * hx_r
   · have hd : x_q - x_p ≠ 0 := sub_ne_zero.mpr (Ne.symm hx)
     have hc := mul_ne_zero (mul_ne_zero hx_p hx_q) hd
     have hlam := (mul_eq_zero.mp h1).resolve_left hd
     have hx_r := (mul_eq_zero.mp h3a).resolve_left hc
     have hy_r := (mul_eq_zero.mp h3b).resolve_left hc
-    rw [Point.add_of_X_ne hx, coords_some, slope_of_X_ne hx]
-    have hl : (y_p - y_q) / (x_p - x_q) = lam := by
-      rw [div_eq_iff (sub_ne_zero.mpr hx)]
-      linear_combination hlam
+    have hx' : (coords P).1 ≠ (coords Q).1 := by
+      rw [← hp, ← hq]
+      exact hx
+    rw [coords_add_chord hP hQ hx', ← hp, ← hq]
+    dsimp only [lineSum]
+    have hl : (y_q - y_p) / (x_q - x_p) = lam := by
+      rw [div_eq_iff hd]
+      linear_combination -hlam
     rw [hl]
     refine Prod.ext ?_ ?_
-    · simp only [addX, curve]
-      linear_combination -hx_r
-    · simp only [addY, negAddY, addX, negY, curve]
-      linear_combination -hy_r + lam * hx_r
+    · linear_combination -hx_r
+    · linear_combination -hy_r + lam * hx_r
 
 end Halo2.Gadgets.Ecc

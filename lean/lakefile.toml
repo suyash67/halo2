@@ -10,6 +10,13 @@ name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
 rev = "56a005855ea17e0b0958f73ec801ae140b0a1679"
 
+# The computable elliptic curves that the Pallas fields and curve are taken from. It
+# pins the same Mathlib revision.
+[[require]]
+name = "CompElliptic"
+git = "https://github.com/daira/CompElliptic"
+rev = "0e4ea9b77811f0e1996a8105ec021a37ad275b26"
+
 [[lean_lib]]
 name = "Halo2"
 # Every module under `Halo2` is built, so that a proof no file imports still has to hold.

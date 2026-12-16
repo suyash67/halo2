@@ -1,6 +1,5 @@
 module
 
-public import Mathlib.NumberTheory.LegendreSymbol.QuadraticReciprocity
 public import Mathlib.GroupTheory.OrderOfElement
 public import Halo2.Gadgets.Ecc.Spec
 
@@ -9,14 +8,13 @@ public import Halo2.Gadgets.Ecc.Spec
 
 What every statement and proof about the ECC chip uses of the curve, in either
 direction: the curve equation, the representation of a point by two cells, the
-incomplete addition of the specification, and the multiples of a point of the
-group's order. Nothing here depends on a circuit or states a gate.
+group law in those cells, the incomplete addition of the specification, and the
+multiples of a point of the group's order. Nothing here depends on a circuit or states a gate.
 
 A circuit holds a point as two cells, with the identity as `(0, 0)`, which is
-`coords`. That is a faithful representation because no point of the
-curve has `x = 0`, since `5` is not a square in the base field. No point has `y = 0`
-either, since `-5` is not a cube, so no point other than the identity is its own
-negation.
+`coords`, and is how CompElliptic represents a point. No point of the curve has
+`x = 0`, since `5` is not a square in the base field. No point has `y = 0` either,
+since `-5` is not a cube, so no point other than the identity is its own negation.
 
 The lemmas that derive the group law from a gate are in `Halo2/Gadgets/Ecc/Sound.lean`,
 and those that say the group law satisfies a gate in
@@ -26,7 +24,7 @@ and those that say the group law satisfies a gate in
 @[expose] public section
 
 namespace Halo2.Gadgets.Ecc
-open Halo2.Gadgets.Pasta WeierstrassCurve.Affine
+open Halo2.Gadgets.Pasta CompElliptic.Curves.Pasta CompElliptic.CurveForms
 
 /-! ## The base field and the curve equation -/
 
@@ -48,88 +46,37 @@ theorem five_ne_zero : (5 : Fp) ≠ 0 := by
     exact fun h => absurd (Nat.le_of_dvd (by norm_num) h) (by norm_num [p])
   exact_mod_cast h
 
-/-- The order of the base field is not a square modulo `5`. -/
-theorem not_isSquare_p_mod_five : ¬IsSquare ((p : ℕ) : ZMod 5) := by
-  have h : ((p : ℕ) : ZMod 5) = 2 := by unfold p; decide +kernel
-  rw [h]
-  decide +kernel
+/-- `5` is not a square in the base field. -/
+theorem not_isSquare_five : ¬IsSquare (5 : Fp) := Pallas.five_not_isSquare
 
-/-- `5` is not a square in the base field, by quadratic reciprocity. -/
-theorem not_isSquare_five : ¬IsSquare (5 : Fp) := by
-  have : Fact (Nat.Prime 5) := ⟨Nat.prime_five⟩
-  have h := ZMod.exists_sq_eq_prime_iff_of_mod_four_eq_one (p := 5) (q := p) (by norm_num)
-    (by norm_num [p])
-  intro hsq
-  exact not_isSquare_p_mod_five (h.mpr (by exact_mod_cast hsq))
-
-/-- `-5` is not a cube in the base field: its power `(p - 1) / 3` is not `1`. -/
-theorem neg_five_pow_ne_one : (-5 : Fp) ^ ((p - 1) / 3) ≠ 1 := by
-  have e : (-5 : Fp) = ((p - 5 : ℕ) : Fp) := by
-    rw [Nat.cast_sub (by norm_num [p]), ZMod.natCast_self]
-    norm_num
-  rw [e, Ne, Pratt.zmod_pow_eq_one_iff (by norm_num [p]),
-    ← Pratt.powMod_eq p 255 _ _ (by norm_num [p])]
-  decide +kernel
-
-/-- The negation of a `y`-coordinate on the curve. -/
-theorem negY_eq (x y : Fp) : curve.negY x y = -y := by
-  simp [negY, curve]
-
-/-- The curve equation of Mathlib is `OnCurve`. -/
-theorem equation_iff_onCurve (x y : Fp) : curve.Equation x y ↔ OnCurve (x, y) := by
-  rw [equation_iff]
-  simp [curve, OnCurve]
+/-- `OnCurve` is the curve equation of CompElliptic. -/
+theorem onCurve_iff (xy : Fp × Fp) :
+    ShortWeierstrass.OnCurve curve.A curve.B xy ↔ OnCurve xy := by
+  change xy.2 ^ 2 = xy.1 ^ 3 + (0 : Fp) * xy.1 + 5 ↔ xy.2 ^ 2 = xy.1 ^ 3 + 5
+  rw [zero_mul, add_zero]
 
 /-- No point of the curve has `x = 0`. -/
 theorem x_ne_zero_of_onCurve {x y : Fp} (h : OnCurve (x, y)) : x ≠ 0 := by
   rintro rfl
-  apply not_isSquare_five
-  refine ⟨y, ?_⟩
-  simp only [OnCurve] at h
-  linear_combination -h
+  exact Pallas.no_onCurve_x_zero y ((onCurve_iff _).mpr h)
 
 /-- No point of the curve has `y = 0`. -/
 theorem y_ne_zero_of_onCurve {x y : Fp} (h : OnCurve (x, y)) : y ≠ 0 := by
   rintro rfl
-  have hx := x_ne_zero_of_onCurve h
-  simp only [OnCurve] at h
-  have h3 : x ^ 3 = -5 := by linear_combination -h
-  apply neg_five_pow_ne_one
-  rw [← h3, ← pow_mul, show 3 * ((p - 1) / 3) = p - 1 by norm_num [p]]
-  exact ZMod.pow_card_sub_one_eq_one hx
+  exact Pallas.no_onCurve_y_zero x ((onCurve_iff _).mpr h)
 
 /-- `(0, 0)` is not on the curve. -/
 theorem not_onCurve_zero : ¬OnCurve ((0, 0) : Fp × Fp) :=
   fun h => x_ne_zero_of_onCurve h rfl
-
-/-- Every point of the curve is nonsingular. -/
-theorem nonsingular_iff_onCurve (x y : Fp) : curve.Nonsingular x y ↔ OnCurve (x, y) := by
-  rw [nonsingular_iff, equation_iff_onCurve]
-  refine ⟨fun h => h.1, fun h => ⟨h, Or.inl ?_⟩⟩
-  have hx := x_ne_zero_of_onCurve h
-  simp only [curve, zero_mul, mul_zero, add_zero]
-  exact (mul_ne_zero three_ne_zero (pow_ne_zero 2 hx)).symm
 
 /-! ## The representation of a point by two cells -/
 
 @[simp]
 theorem coords_zero : coords (0 : Point) = (0, 0) := rfl
 
-@[simp]
-theorem coords_some {x y : Fp} (h : curve.Nonsingular x y) :
-    coords (Point.some x y h) = (x, y) := rfl
-
-/-- A point other than the identity is an affine point. -/
-theorem exists_some_of_ne_zero {P : Point} (h : P ≠ 0) :
-    ∃ (x y : Fp) (hxy : curve.Nonsingular x y), P = Point.some x y hxy := by
-  rcases P with _ | ⟨x, y, hxy⟩
-  · exact absurd rfl h
-  · exact ⟨x, y, hxy, rfl⟩
-
 /-- The coordinates of a point other than the identity are on the curve. -/
-theorem onCurve_coords {P : Point} (h : P ≠ 0) : OnCurve (coords P) := by
-  obtain ⟨x, y, hxy, rfl⟩ := exists_some_of_ne_zero h
-  exact (nonsingular_iff_onCurve x y).mp hxy
+theorem onCurve_coords {P : Point} (h : P ≠ 0) : OnCurve (coords P) :=
+  (onCurve_iff _).mp (ShortWeierstrass.SWPoint.onCurve_of_ne_zero h)
 
 /-- Only the identity is held as `(0, 0)`. -/
 theorem coords_eq_zero_iff {P : Point} : coords P = (0, 0) ↔ P = 0 := by
@@ -150,23 +97,15 @@ theorem coords_snd_eq_zero_iff {P : Point} : (coords P).2 = 0 ↔ P = 0 := by
   exact y_ne_zero_of_onCurve (onCurve_coords hP) h
 
 /-- A point is determined by its two cells. -/
-theorem coords_injective : Function.Injective coords := by
-  intro P Q h
-  by_cases hP : P = 0
-  · subst hP
-    exact (coords_eq_zero_iff.mp h.symm).symm
-  · by_cases hQ : Q = 0
-    · subst hQ
-      exact coords_eq_zero_iff.mp h
-    · obtain ⟨x₁, y₁, h₁, rfl⟩ := exists_some_of_ne_zero hP
-      obtain ⟨x₂, y₂, h₂, rfl⟩ := exists_some_of_ne_zero hQ
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-      rfl
+theorem coords_injective : Function.Injective coords :=
+  fun _ _ h => ShortWeierstrass.SWPoint.ext_pair h
 
 /-- Coordinates on the curve are those of exactly one point, which is not the identity. -/
 theorem exists_point_of_onCurve {xy : Fp × Fp} (h : OnCurve xy) :
-    ∃ P : Point, P ≠ 0 ∧ coords P = xy :=
-  ⟨Point.some xy.1 xy.2 ((nonsingular_iff_onCurve _ _).mpr h), Point.some_ne_zero _, rfl⟩
+    ∃ P : Point, P ≠ 0 ∧ coords P = xy := by
+  refine ⟨⟨xy.1, xy.2, Or.inl ((onCurve_iff _).mpr h)⟩, fun e => ?_, rfl⟩
+  have e' : xy = (0, 0) := congrArg coords e
+  exact not_onCurve_zero (e' ▸ h)
 
 /-- Cells that hold the identity or coordinates on the curve hold a point. -/
 theorem exists_point_of_onCurve_or_zero {xy : Fp × Fp} (h : OnCurve xy ∨ xy = (0, 0)) :
@@ -177,11 +116,7 @@ theorem exists_point_of_onCurve_or_zero {xy : Fp × Fp} (h : OnCurve xy ∨ xy =
   · exact ⟨0, rfl⟩
 
 /-- Negation keeps `x` and negates `y`, also for the identity. -/
-theorem coords_neg (P : Point) : coords (-P) = ((coords P).1, -(coords P).2) := by
-  rcases P with _ | ⟨x, y, hxy⟩
-  · change ((0 : Fp), (0 : Fp)) = ((0 : Fp), -(0 : Fp))
-    rw [neg_zero]
-  · rw [Point.neg_some, coords_some, coords_some, negY_eq]
+theorem coords_neg (P : Point) : coords (-P) = ((coords P).1, -(coords P).2) := rfl
 
 /-- Two points with the same `x`-coordinate are equal or opposite. -/
 theorem eq_or_eq_neg_of_coords_fst_eq {P Q : Point} (h : (coords P).1 = (coords Q).1) :
@@ -192,9 +127,7 @@ theorem eq_or_eq_neg_of_coords_fst_eq {P Q : Point} (h : (coords P).1 = (coords 
   · by_cases hQ : Q = 0
     · subst hQ
       exact Or.inl (coords_fst_eq_zero_iff.mp h)
-    · obtain ⟨x₁, y₁, h₁, rfl⟩ := exists_some_of_ne_zero hP
-      obtain ⟨x₂, y₂, h₂, rfl⟩ := exists_some_of_ne_zero hQ
-      exact Point.X_eq_iff.mp h
+    · exact ShortWeierstrass.SWPoint.eq_pm_of_x_eq hP hQ h
 
 /-- No point other than the identity is its own negation. -/
 theorem ne_neg_self {P : Point} (hP : P ≠ 0) : P ≠ -P := by
@@ -205,6 +138,46 @@ theorem ne_neg_self {P : Point} (hP : P ≠ 0) : P ≠ -P := by
   rcases mul_eq_zero.mp h2 with h2 | h2
   · exact two_ne_zero h2
   · exact hP (coords_snd_eq_zero_iff.mp h2)
+
+/-! ## The group law in the cells of two points -/
+
+/-- The point of the curve that a line of slope `l` through `p` and `q` meets it in
+again, negated: the sum of `p` and `q`. -/
+def lineSum (l : Fp) (p q : Fp × Fp) : Fp × Fp :=
+  (l ^ 2 - p.1 - q.1, l * (p.1 - (l ^ 2 - p.1 - q.1)) - p.2)
+
+/-- The cells of a sum are the addition of CompElliptic on the cells of its
+arguments. -/
+theorem coords_add (P Q : Point) :
+    coords (P + Q) = ShortWeierstrass.add 0 (coords P) (coords Q) := rfl
+
+/-- The chord: the sum of two points other than the identity with different
+`x`-coordinates is on the line through them. -/
+theorem coords_add_chord {P Q : Point} (hP : P ≠ 0) (hQ : Q ≠ 0)
+    (hx : (coords P).1 ≠ (coords Q).1) :
+    coords (P + Q) = lineSum (((coords Q).2 - (coords P).2) / ((coords Q).1 - (coords P).1))
+      (coords P) (coords Q) := by
+  rw [coords_add]
+  unfold ShortWeierstrass.add
+  rw [ite_eq_right (mt coords_eq_zero_iff.mp hP), ite_eq_right (mt coords_eq_zero_iff.mp hQ),
+    ite_eq_right hx]
+  rfl
+
+/-- The tangent: the double of a point other than the identity is on the tangent at
+it. -/
+theorem coords_add_tangent {P : Point} (hP : P ≠ 0) :
+    coords (P + P) = lineSum (3 * (coords P).1 ^ 2 / (2 * (coords P).2)) (coords P) (coords P) := by
+  have hy : (coords P).2 + (coords P).2 ≠ 0 := by
+    intro e
+    have h2 : (2 : Fp) * (coords P).2 = 0 := by linear_combination e
+    rcases mul_eq_zero.mp h2 with h2 | h2
+    · exact two_ne_zero h2
+    · exact hP (coords_snd_eq_zero_iff.mp h2)
+  rw [coords_add]
+  unfold ShortWeierstrass.add
+  have h0 := mt coords_eq_zero_iff.mp hP
+  rw [ite_eq_right h0, ite_eq_right h0, ite_eq_left rfl, ite_eq_right hy, add_zero]
+  rfl
 
 /-! ## The incomplete addition of the specification -/
 
